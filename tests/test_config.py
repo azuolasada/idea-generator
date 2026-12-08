@@ -1,0 +1,58 @@
+import pytest
+from pydantic import ValidationError
+
+from idea_generator.config import CONFIG_PATH, PROJECT_ROOT, load_config
+
+AGENT = """
+system_prompt = "prompts/system/x.md"
+model = ""
+effort = ""
+"""
+
+
+def write_config(tmp_path, run_extra: str = "", n_ideas: int = 3):
+    path = tmp_path / "config.toml"
+    path.write_text(
+        f"""
+[run]
+prompt = "prompts/p.md"
+n_ideas = {n_ideas}
+n_against = 2
+criteria = "/abs/criteria.toml"
+output = "ideas/out.csv"
+{run_extra}
+
+[agents.generator]
+{AGENT}
+[agents.challenger]
+{AGENT}
+[agents.evaluator]
+{AGENT}
+"""
+    )
+    return path
+
+
+def test_project_config_loads():
+    config = load_config(CONFIG_PATH)
+    assert config.run.n_ideas >= 1
+
+
+def test_paths_resolved_and_empty_strings_become_none(tmp_path):
+    config = load_config(write_config(tmp_path))
+
+    assert config.run.prompt == PROJECT_ROOT / "prompts/p.md"
+    assert str(config.run.criteria) == "/abs/criteria.toml"
+    assert config.agents.generator.model is None
+    assert config.agents.generator.effort is None
+    assert config.logging.mode == "prod"
+
+
+def test_unknown_key_rejected(tmp_path):
+    with pytest.raises(ValidationError):
+        load_config(write_config(tmp_path, run_extra="n_idea = 5"))
+
+
+def test_n_ideas_must_be_positive(tmp_path):
+    with pytest.raises(ValidationError):
+        load_config(write_config(tmp_path, n_ideas=0))
