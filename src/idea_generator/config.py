@@ -1,0 +1,69 @@
+import tomllib
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = PROJECT_ROOT / "config.toml"
+
+
+def _resolve(path: Path) -> Path:
+    """Make relative paths relative to the project root, not the working dir."""
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def _empty_to_none(v: str | None) -> str | None:
+    return v or None
+
+
+class _Strict(BaseModel):
+    # Reject unknown keys, so a typo in config.toml fails instead of being ignored.
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AgentConfig(_Strict):
+    system_prompt: Path
+    max_turns: int = Field(default=5, ge=1)
+    model: str | None = None
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+
+    _resolve_prompt = field_validator("system_prompt")(_resolve)
+    _empty_model = field_validator("model", "effort", mode="before")(_empty_to_none)
+
+    def read_system_prompt(self) -> str:
+        return self.system_prompt.read_text(encoding="utf-8")
+
+
+class AgentsConfig(_Strict):
+    generator: AgentConfig
+    challenger: AgentConfig
+    evaluator: AgentConfig
+
+
+class RunConfig(_Strict):
+    prompt: Path
+    n_ideas: int = Field(ge=1)
+    n_against: int = Field(ge=1)
+    criteria: Path
+    output: Path
+
+    _resolve_paths = field_validator("prompt", "criteria", "output")(_resolve)
+
+    def read_prompt(self) -> str:
+        return self.prompt.read_text(encoding="utf-8")
+
+
+class LoggingConfig(_Strict):
+    mode: Literal["prod", "debug"] = "prod"
+
+
+class Config(_Strict):
+    run: RunConfig
+    agents: AgentsConfig
+    logging: LoggingConfig = LoggingConfig()
+
+
+def load_config(path: Path = CONFIG_PATH) -> Config:
+    with path.open("rb") as f:
+        return Config.model_validate(tomllib.load(f))

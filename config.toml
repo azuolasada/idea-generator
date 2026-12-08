@@ -1,0 +1,36 @@
+# Idea generator settings.
+# Paths are relative to the project root.
+
+[run]
+prompt = "prompts/generation/mock.md"    # generation prompt;
+n_ideas = 1                             # ideas the generator creates
+n_against = 1                            # challenges per idea
+criteria = "prompts/eval_business.toml"  # evaluation criteria for the topic
+output = "ideas/test.csv"                # where results are saved
+
+[logging]
+mode = "prod"  # "prod" (JSON, monitoring only) or "debug" (verbose); LOG_MODE env var overrides
+
+# Per-agent settings.
+#   system_prompt: system prompt file
+#   max_turns:     max agent turns per call
+#   model:         model id, e.g. "claude-sonnet-5-5"; leave "" for the default
+#   effort:        "low", "medium", "high", "xhigh", "max"; leave "" for the default
+
+[agents.generator]
+system_prompt = "prompts/system/generator.md"
+max_turns = 5
+model = "claude-haiku-5-5"
+effort = "low"
+
+[agents.challenger]
+system_prompt = "prompts/system/challenger.md"
+max_turns = 5
+model = "claude-haiku-5-5"
+effort = "low"
+
+[agents.evaluator]
+system_prompt = "prompts/system/evaluator.md"
+max_turns = 5
+model = "claude-haiku-5-5"
+effort = "low"

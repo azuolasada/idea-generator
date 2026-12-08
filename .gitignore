@@ -1,0 +1,21 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+
+# IDE
+.idea/
+
+# Generated results (may echo personal context from prompts)
+ideas/
+
+# Personal generation prompts; only the mock one is shared
+prompts/generation/*
+!prompts/generation/mock.md
+
+# Environment / secrets
+.env
+.env.*

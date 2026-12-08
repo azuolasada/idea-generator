@@ -1,0 +1,51 @@
+# Evaluation criteria for business / side-hustle ideas.
+# Every criterion is scored 1-10, where 10 is always the best outcome for the user.
+# Add, remove or edit [[criteria]] blocks freely: the evaluator's schema is built from this file.
+
+[[criteria]]
+name = "capital_fit"
+meaning = "How easily the startup cost fits the user's budget."
+low = "Needs far more money than the user has, or large ongoing costs."
+high = "Can start with almost no money; costs are small compared to the budget."
+
+[[criteria]]
+name = "time_fit"
+meaning = "How well the daily and weekly time required matches the user's availability."
+low = "Needs far more time than the user can give, or at the wrong hours."
+high = "Fits easily into the time the user said they have."
+
+[[criteria]]
+name = "demand"
+meaning = "How clearly real people already want and pay for this."
+low = "No evidence anyone would pay; the need is assumed."
+high = "Proven, visible demand that people already spend money on in the user's market."
+
+[[criteria]]
+name = "competition"
+meaning = "How easy it is to stand out against existing alternatives."
+low = "Saturated market, dominated by established players or free alternatives."
+high = "Open niche, or a clear and hard-to-copy way to stand out."
+
+[[criteria]]
+name = "earning_potential"
+meaning = "Margins and the realistic income ceiling."
+low = "Thin margins; income stays negligible even if it works."
+high = "Healthy margins and meaningful income if it works."
+
+[[criteria]]
+name = "time_to_first_income"
+meaning = "How quickly the first money comes in."
+low = "Many months of setup before any income."
+high = "Can earn within days or a couple of weeks."
+
+[[criteria]]
+name = "income_stability"
+meaning = "How steady the income is through the year, including seasonality and repeat customers."
+low = "Strongly seasonal or one-off sales; long dead periods."
+high = "Steady all year, with repeat or recurring customers."
+
+[[criteria]]
+name = "execution_ease"
+meaning = "How well it fits the user's skills, and how few legal, licensing and operational hurdles it has."
+low = "Needs skills, licences or operations the user lacks; heavy legal or liability exposure."
+high = "Matches the user's skills; little or no licensing, legal or operational overhead."
