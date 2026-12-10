@@ -23,6 +23,7 @@ class _Strict(BaseModel):
 
 
 class AgentConfig(_Strict):
+    provider: Literal["claude_sdk"] = "claude_sdk"
     system_prompt: Path
     max_turns: int = Field(default=5, ge=1)
     model: str | None = None

@@ -1,15 +1,12 @@
-import json
 from functools import lru_cache
 from typing import Any
 
 import structlog
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-from claude_agent_sdk.types import EffortLevel
 from pydantic import BaseModel, create_model
 
-from idea_generator.agents._logging import log_cli_stderr, log_result
+from idea_generator.llm import LLMClient, LLMError
 
-log = structlog.get_logger(__name__).bind(agent="challenger")
+log = structlog.get_logger(__name__)
 
 REASON_PREFIX = "against_reason_"
 
@@ -37,32 +34,9 @@ def format_idea(idea_id: int, idea: dict) -> str:
 
 
 class ChallengerAgent:
-    def __init__(
-        self,
-        system_prompt: str,
-        max_turns: int = 5,
-        model: str | None = None,
-        effort: EffortLevel | None = None,
-    ):
+    def __init__(self, client: LLMClient, system_prompt: str):
+        self.client = client
         self.system_prompt = system_prompt
-        self.max_turns = max_turns
-        self.model = model
-        self.effort: EffortLevel | None = effort
-        log.debug("agent_created", model=model, effort=effort, max_turns=max_turns)
-
-    def _options(self, n_against: int) -> ClaudeAgentOptions:
-        return ClaudeAgentOptions(
-            output_format={
-                "type": "json_schema",
-                "schema": make_challenges_model(n_against).model_json_schema(),
-            },
-            system_prompt=self.system_prompt,
-            allowed_tools=[],
-            max_turns=self.max_turns,
-            model=self.model,
-            effort=self.effort,
-            stderr=log_cli_stderr,
-        )
 
     async def challenge(
         self, generator_prompt: str, idea_id: int, idea: dict, n_against: int
@@ -76,22 +50,22 @@ class ChallengerAgent:
             f"ordered from most to least serious."
         )
 
-        idea_log = log.bind(idea_id=idea_id)
-        idea_log.debug("agent_prompt", prompt=prompt)
-        async for msg in query(prompt=prompt, options=self._options(n_against)):
-            if isinstance(msg, ResultMessage):
-                log_result(idea_log, msg)
-                if msg.is_error or msg.structured_output is None or msg.result is None:
-                    return {"success": False, "result": msg}
-
-                output = json.loads(msg.result)
+        schema = make_challenges_model(n_against).model_json_schema()
+        with structlog.contextvars.bound_contextvars(
+            agent="challenger", idea_id=idea_id
+        ):
+            try:
+                output = await self.client.complete(self.system_prompt, prompt, schema)
                 reasons = [
                     output[f"{REASON_PREFIX}{i}"] for i in range(1, n_against + 1)
                 ]
-                return {
-                    "success": True,
-                    "result": {"idea_id": idea_id, "challenges": reasons},
-                }
-            idea_log.debug("agent_message", type=type(msg).__name__)
+            except LLMError as e:
+                return {"success": False, "result": str(e)}
+            except KeyError as e:
+                log.debug("challenges_invalid", exc_info=True)
+                return {"success": False, "result": f"missing field {e}"}
 
-        return {"success": False, "result": "No ResultMessage received"}
+        return {
+            "success": True,
+            "result": {"idea_id": idea_id, "challenges": reasons},
+        }

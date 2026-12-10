@@ -7,6 +7,7 @@ from idea_generator.agents.challenger import ChallengerAgent
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent, load_criteria
 from idea_generator.agents.generator import GeneratorAgent
 from idea_generator.config import AgentConfig, Config, load_config
+from idea_generator.llm import create_client
 from idea_generator.results import build_results, save_results
 
 log = structlog.get_logger(__name__)
@@ -15,10 +16,8 @@ log = structlog.get_logger(__name__)
 def agent_kwargs(agent: AgentConfig) -> dict:
     """Constructor arguments shared by every agent."""
     return {
+        "client": create_client(agent),
         "system_prompt": agent.read_system_prompt(),
-        "max_turns": agent.max_turns,
-        "model": agent.model,
-        "effort": agent.effort,
     }
 
 

@@ -1,4 +1,3 @@
-import json
 import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -6,14 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import structlog
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
-from claude_agent_sdk.types import EffortLevel
 from pydantic import BaseModel, ValidationError, create_model, field_validator
 
-from idea_generator.agents._logging import log_cli_stderr, log_result
 from idea_generator.agents.challenger import format_idea
+from idea_generator.llm import LLMClient, LLMError
 
-log = structlog.get_logger(__name__).bind(agent="evaluator")
+log = structlog.get_logger(__name__)
 
 MIN_SCORE = 1
 MAX_SCORE = 10
@@ -98,27 +95,15 @@ def format_challenges(challenges: list[str]) -> str:
 class EvaluatorAgent:
     def __init__(
         self,
+        client: LLMClient,
         system_prompt: str,
         criteria: tuple[Criterion, ...],
-        max_turns: int = 5,
-        model: str | None = None,
-        effort: EffortLevel | None = None,
     ):
+        self.client = client
+        self.system_prompt = system_prompt
         self.criteria = criteria
         self.model = make_evaluation_model(tuple(c.name for c in criteria))
-        self.options = ClaudeAgentOptions(
-            output_format={
-                "type": "json_schema",
-                "schema": self.model.model_json_schema(),
-            },
-            system_prompt=system_prompt,
-            allowed_tools=[],
-            max_turns=max_turns,
-            model=model,
-            effort=effort,
-            stderr=log_cli_stderr,
-        )
-        log.debug("agent_created", model=model, effort=effort, max_turns=max_turns)
+        self.schema = self.model.model_json_schema()
 
     async def evaluate(
         self, generator_prompt: str, idea_id: int, idea: dict, challenges: list[str]
@@ -133,24 +118,21 @@ class EvaluatorAgent:
             f"and summary."
         )
 
-        idea_log = log.bind(idea_id=idea_id)
-        idea_log.debug("agent_prompt", prompt=prompt)
-        async for msg in query(prompt=prompt, options=self.options):
-            if isinstance(msg, ResultMessage):
-                log_result(idea_log, msg)
-                if msg.is_error or msg.structured_output is None or msg.result is None:
-                    return {"success": False, "result": msg}
+        with structlog.contextvars.bound_contextvars(
+            agent="evaluator", idea_id=idea_id
+        ):
+            try:
+                output = await self.client.complete(
+                    self.system_prompt, prompt, self.schema
+                )
+                evaluation = self.model.model_validate(output)
+            except LLMError as e:
+                return {"success": False, "result": str(e)}
+            except ValidationError as e:
+                log.debug("evaluation_invalid", exc_info=True)
+                return {"success": False, "result": f"idea {idea_id}: {e}"}
 
-                try:
-                    evaluation = self.model.model_validate(json.loads(msg.result))
-                except (ValidationError, json.JSONDecodeError) as e:
-                    idea_log.debug("evaluation_invalid", exc_info=True)
-                    return {"success": False, "result": f"idea {idea_id}: {e}"}
-
-                return {
-                    "success": True,
-                    "result": {"idea_id": idea_id, **evaluation.model_dump()},
-                }
-            idea_log.debug("agent_message", type=type(msg).__name__)
-
-        return {"success": False, "result": "No ResultMessage received"}
+        return {
+            "success": True,
+            "result": {"idea_id": idea_id, **evaluation.model_dump()},
+        }
