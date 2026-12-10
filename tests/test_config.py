@@ -53,6 +53,22 @@ def test_unknown_key_rejected(tmp_path):
         load_config(write_config(tmp_path, run_extra="n_idea = 5"))
 
 
+def test_provider_defaults_to_claude_sdk(tmp_path):
+    config = load_config(write_config(tmp_path))
+    assert config.agents.generator.provider == "claude_sdk"
+
+
+def test_unknown_provider_rejected(tmp_path):
+    path = write_config(tmp_path)
+    path.write_text(
+        path.read_text().replace(
+            "[agents.generator]\n", '[agents.generator]\nprovider = "nope"\n'
+        )
+    )
+    with pytest.raises(ValidationError):
+        load_config(path)
+
+
 def test_n_ideas_must_be_positive(tmp_path):
     with pytest.raises(ValidationError):
         load_config(write_config(tmp_path, n_ideas=0))

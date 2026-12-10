@@ -20,16 +20,36 @@ def make_result(output: dict | None = None, is_error: bool = False) -> ResultMes
 
 @pytest.fixture
 def fake_query(monkeypatch):
-    """Patch `query` in an agent module so it yields the given messages."""
+    """Patch `query` in the Claude SDK client so it yields the given messages."""
 
-    def install(module: str, *messages):
+    def install(*messages, raises: Exception | None = None):
         async def _query(prompt, options):
             for m in messages:
                 yield m
+            if raises is not None:
+                raise raises
 
-        monkeypatch.setattr(f"{module}.query", _query)
+        monkeypatch.setattr("idea_generator.llm.claude_sdk.query", _query)
 
     return install
+
+
+class FakeClient:
+    """An LLMClient that returns `output` (or raises `error`) and records calls."""
+
+    def __init__(self, output: dict | None = None, error: Exception | None = None):
+        self.output = output
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def complete(self, system_prompt: str, prompt: str, schema: dict) -> dict:
+        self.calls.append(
+            {"system_prompt": system_prompt, "prompt": prompt, "schema": schema}
+        )
+        if self.error is not None:
+            raise self.error
+        assert self.output is not None
+        return self.output
 
 
 @pytest.fixture

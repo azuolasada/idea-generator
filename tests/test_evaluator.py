@@ -4,9 +4,9 @@ import pytest
 
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent, load_criteria
 from idea_generator.config import PROJECT_ROOT
-from tests.conftest import make_result
+from idea_generator.llm import LLMError
+from tests.conftest import FakeClient
 
-MODULE = "idea_generator.agents.evaluator"
 CRITERIA = (Criterion("demand", "m", "lo", "hi"), Criterion("cost", "m", "lo", "hi"))
 
 
@@ -46,8 +46,8 @@ def evaluation(demand: int = 7, overall: int = 6) -> dict:
     }
 
 
-def run_evaluate(idea):
-    agent = EvaluatorAgent(system_prompt="sys", criteria=CRITERIA)
+def run_evaluate(client, idea):
+    agent = EvaluatorAgent(client, system_prompt="sys", criteria=CRITERIA)
     return asyncio.run(
         agent.evaluate(
             generator_prompt="p", idea_id=1, idea=idea, challenges=["too slow"]
@@ -55,22 +55,32 @@ def run_evaluate(idea):
     )
 
 
-def test_evaluate_success(fake_query, idea):
-    fake_query(MODULE, make_result(evaluation()))
-    response = run_evaluate(idea)
+def test_evaluate_success(idea):
+    client = FakeClient(evaluation())
+    response = run_evaluate(client, idea)
 
     assert response["success"]
     assert response["result"]["idea_id"] == 1
     assert response["result"]["criteria"]["demand"]["score"] == 7
     assert response["result"]["overall"]["score"] == 6
 
+    [call] = client.calls
+    assert set(call["schema"]["$defs"]["Criteria"]["required"]) == {"demand", "cost"}
+    assert "too slow" in call["prompt"]
+    assert '<criterion name="demand">' in call["prompt"]
+
 
 @pytest.mark.parametrize("score", [0, 11])
-def test_evaluate_rejects_out_of_range_score(fake_query, idea, score):
-    fake_query(MODULE, make_result(evaluation(demand=score)))
-    assert not run_evaluate(idea)["success"]
+def test_evaluate_rejects_out_of_range_score(idea, score):
+    assert not run_evaluate(FakeClient(evaluation(demand=score)), idea)["success"]
 
 
-def test_evaluate_error_result(fake_query, idea):
-    fake_query(MODULE, make_result(None, is_error=True))
-    assert not run_evaluate(idea)["success"]
+def test_evaluate_rejects_missing_criterion(idea):
+    output = evaluation()
+    del output["criteria"]["cost"]
+    assert not run_evaluate(FakeClient(output), idea)["success"]
+
+
+def test_evaluate_llm_error(idea):
+    response = run_evaluate(FakeClient(error=LLMError("boom")), idea)
+    assert response == {"success": False, "result": "boom"}
