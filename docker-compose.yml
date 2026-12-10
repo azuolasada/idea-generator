@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    image: idea-generator
+    # Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY,
+    # either exported in your shell or written in .env
+    environment:
+      - CLAUDE_CODE_OAUTH_TOKEN
+      - ANTHROPIC_API_KEY
+      - LOG_MODE
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./ideas:/app/ideas                           # results persist on the host
+      - ./config.toml:/app/config.toml:ro            # edit settings without rebuilding
+      - ./prompts:/app/prompts:ro                    # incl. personal generation prompts

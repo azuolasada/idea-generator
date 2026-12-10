@@ -1,0 +1,15 @@
+.git
+.venv
+.idea
+.ruff_cache
+.pytest_cache
+.mypy_cache
+**/__pycache__
+*.py[cod]
+ideas
+tests
+.env
+.env.*
+# Personal generation prompts stay out of the image; they're mounted at runtime
+prompts/generation/*
+!prompts/generation/mock.md

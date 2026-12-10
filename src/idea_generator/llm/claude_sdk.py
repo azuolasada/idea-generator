@@ -85,8 +85,8 @@ class ClaudeSDKClient:
         _log_result(msg)
         if msg.is_error:
             raise LLMError(
-                f"Claude returned an error: subtype={msg.subtype}, "
-                f"stop_reason={msg.stop_reason}, errors={msg.errors}"
+                f"Claude returned an error: {msg.result!r} (subtype={msg.subtype}, "
+                f"stop_reason={msg.stop_reason}, errors={msg.errors})"
             )
         if msg.structured_output is None or msg.result is None:
             raise LLMError("Claude returned no structured output")
