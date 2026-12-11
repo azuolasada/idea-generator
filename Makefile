@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt test ci docker-run
+.PHONY: help setup lint fmt test ci run logs
 
 help:  ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -20,5 +20,8 @@ ci: ## Run CI pipeline
 	$(MAKE) lint
 	$(MAKE) test
 
-docker-run:  ## Run the app in Docker (rebuilds if needed)
-	docker compose run --rm --build app
+run:  ## Run the app in Docker
+	docker compose up -d --build
+
+logs:  ## Follow logs
+	docker compose logs

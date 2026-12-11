@@ -2,6 +2,9 @@ services:
   app:
     build: .
     image: idea-generator
+    depends_on:
+      db:
+        condition: service_healthy
     # Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY,
     # either exported in your shell or written in .env
     environment:
@@ -15,3 +18,24 @@ services:
       - ./ideas:/app/ideas                           # results persist on the host
       - ./config.toml:/app/config.toml:ro            # edit settings without rebuilding
       - ./prompts:/app/prompts:ro                    # incl. personal generation prompts
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # Credentials come from .env (gitignored)
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ideas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ideas}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"      # reachable from this machine only
+    volumes:
+      - pgdata:/var/lib/postgresql                   # Postgres 18 images keep data here
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
