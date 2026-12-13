@@ -1,8 +1,14 @@
 import json
+import os
+import uuid
 
 import pytest
 from claude_agent_sdk import ResultMessage
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
+from idea_generator.config import DATABASE_URL_ENV
+from idea_generator.db.session import create_tables
 from idea_generator.llm import LLMResult, Usage
 
 
@@ -72,3 +78,37 @@ class FakeClient:
 @pytest.fixture
 def idea() -> dict:
     return {"idea_id": 1, "title": "Dog walking", "description": "Walk dogs."}
+
+
+@pytest.fixture(scope="session")
+def engine():
+    """Postgres engine inside a throwaway schema, dropped after the test session.
+
+    Needs the compose `db` service running and DATABASE_URL set (`make test`
+    loads it from .env). Database tests are skipped when it isn't set.
+    """
+    url = os.environ.get(DATABASE_URL_ENV)
+    if not url:
+        pytest.skip(f"{DATABASE_URL_ENV} not set (run with `uv run --env-file .env`)")
+
+    schema = f"test_{uuid.uuid4().hex[:8]}"
+    eng = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
+    with eng.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    try:
+        create_tables(eng)
+        yield eng
+    finally:
+        with eng.begin() as conn:
+            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        eng.dispose()
+
+
+@pytest.fixture
+def session(engine):
+    """A session whose changes are rolled back after each test."""
+    with engine.connect() as conn:
+        tx = conn.begin()
+        with Session(bind=conn, join_transaction_mode="create_savepoint") as s:
+            yield s
+        tx.rollback()

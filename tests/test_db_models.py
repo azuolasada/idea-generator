@@ -1,19 +1,13 @@
-"""Models against the real Postgres, inside a throwaway schema.
+"""Models against the real Postgres (`engine` and `session` fixtures: conftest.py).
 
-Needs the compose `db` service running and DATABASE_URL set:
-    uv run --env-file .env pytest tests/test_db_models.py
-Skipped when DATABASE_URL isn't set.
+Skipped when DATABASE_URL isn't set; `make test` loads it from .env.
 """
 
-import os
-import uuid
-
 import pytest
-from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from idea_generator.config import DATABASE_URL_ENV
 from idea_generator.db.models import (
     AgentName,
     Base,
@@ -27,35 +21,6 @@ from idea_generator.db.models import (
     RunStatus,
 )
 from idea_generator.db.session import create_tables
-
-
-@pytest.fixture(scope="module")
-def engine():
-    url = os.environ.get(DATABASE_URL_ENV)
-    if not url:
-        pytest.skip(f"{DATABASE_URL_ENV} not set (run with `uv run --env-file .env`)")
-
-    schema = f"test_{uuid.uuid4().hex[:8]}"
-    eng = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
-    with eng.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    try:
-        create_tables(eng)
-        yield eng
-    finally:
-        with eng.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        eng.dispose()
-
-
-@pytest.fixture
-def session(engine):
-    """A session whose changes are rolled back after each test."""
-    with engine.connect() as conn:
-        tx = conn.begin()
-        with Session(bind=conn, join_transaction_mode="create_savepoint") as s:
-            yield s
-        tx.rollback()
 
 
 def make_run(session: Session, name: str = "p") -> Run:
