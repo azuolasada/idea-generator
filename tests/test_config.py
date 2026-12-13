@@ -1,7 +1,13 @@
 import pytest
 from pydantic import ValidationError
 
-from idea_generator.config import CONFIG_PATH, PROJECT_ROOT, load_config
+from idea_generator.config import (
+    CONFIG_PATH,
+    DATABASE_URL_ENV,
+    PROJECT_ROOT,
+    database_url,
+    load_config,
+)
 
 AGENT = """
 system_prompt = "prompts/system/x.md"
@@ -67,6 +73,21 @@ def test_unknown_provider_rejected(tmp_path):
     )
     with pytest.raises(ValidationError):
         load_config(path)
+
+
+def test_database_url_from_env(monkeypatch):
+    monkeypatch.setenv(DATABASE_URL_ENV, "postgresql+psycopg://u:p@h:5432/d")
+    assert database_url() == "postgresql+psycopg://u:p@h:5432/d"
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_database_url_missing_raises(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv(DATABASE_URL_ENV, raising=False)
+    else:
+        monkeypatch.setenv(DATABASE_URL_ENV, value)
+    with pytest.raises(RuntimeError, match=DATABASE_URL_ENV):
+        database_url()
 
 
 def test_n_ideas_must_be_positive(tmp_path):

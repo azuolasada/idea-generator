@@ -10,7 +10,9 @@ requires-python = ">=3.15"
 dependencies = [
     "claude-agent-sdk>=0.2.189",
     "pandas>=3.1.2",
+    "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
+    "sqlalchemy>=2.1.10",
     "structlog>=26.1.0",
 ]
 
