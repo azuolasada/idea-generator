@@ -5,6 +5,7 @@ from uuid import uuid4
 import structlog
 
 from idea_generator.config import load_config
+from idea_generator.db.session import create_tables, make_engine
 from idea_generator.logging_setup import resolve_mode, setup_logging
 from idea_generator.manager import start_generation
 
@@ -20,6 +21,8 @@ async def main():
     structlog.contextvars.bind_contextvars(run_id=uuid4().hex[:8])
 
     try:
+        # First run creates the tables; later runs find them and change nothing
+        create_tables(make_engine())
         await start_generation(generation_prompt=prompt, config=config)
     except Exception:
         log.exception("run_failed")

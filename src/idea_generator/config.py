@@ -1,3 +1,4 @@
+import os
 import tomllib
 from pathlib import Path
 from typing import Literal
@@ -6,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = PROJECT_ROOT / "config.toml"
+DATABASE_URL_ENV = "DATABASE_URL"
 
 
 def _resolve(path: Path) -> Path:
@@ -63,6 +65,21 @@ class Config(_Strict):
     run: RunConfig
     agents: AgentsConfig
     logging: LoggingConfig = LoggingConfig()
+
+
+def database_url() -> str:
+    """Database connection string, from the environment (it contains a secret).
+
+    On this machine it comes from .env (`uv run --env-file .env ...`);
+    in docker compose the app service sets it.
+    """
+    url = os.environ.get(DATABASE_URL_ENV)
+    if not url:
+        raise RuntimeError(
+            f"{DATABASE_URL_ENV} is not set. Add it to .env and run with "
+            f"`uv run --env-file .env ...`, or start the app with docker compose."
+        )
+    return url
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:
