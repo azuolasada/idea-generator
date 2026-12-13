@@ -1,5 +1,6 @@
 import asyncio
 import time
+from dataclasses import dataclass, field
 
 import structlog
 
@@ -7,6 +8,8 @@ from idea_generator.agents.challenger import ChallengerAgent
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent, load_criteria
 from idea_generator.agents.generator import GeneratorAgent
 from idea_generator.config import AgentConfig, Config, load_config
+from idea_generator.db.models import AgentName
+from idea_generator.db.repository import CallRecord
 from idea_generator.llm import create_client
 from idea_generator.results import build_results, save_results
 
@@ -21,27 +24,77 @@ def agent_kwargs(agent: AgentConfig) -> dict:
     }
 
 
-async def run_generator(prompt: str, config: Config) -> list[dict]:
-    """Generate ideas and number them from 1. Fails only if nothing comes back."""
-    generator = GeneratorAgent(**agent_kwargs(config.agents.generator))
+@dataclass
+class StageResult[T]:
+    """One parallel stage: results and errors per idea_id, plus every LLM call."""
+
+    ok: dict[int, T] = field(default_factory=dict)
+    errors: dict[int, str] = field(default_factory=dict)
+    calls: list[CallRecord] = field(default_factory=list)
+
+
+class GenerationFailed(ValueError):
+    """The generator produced no ideas. `call` still records what it cost."""
+
+    def __init__(self, message: str, call: CallRecord):
+        super().__init__(message)
+        self.call = call
+
+
+def call_record(
+    agent: AgentName,
+    agent_config: AgentConfig,
+    response: dict,
+    idea_no: int | None = None,
+    error: str | None = None,
+) -> CallRecord:
+    """The LLM call behind one agent response.
+
+    `error` overrides the response's own result, for a call that succeeded
+    but whose output the manager still rejects (e.g. no ideas).
+    """
+    success = response["success"] and error is None
+    return CallRecord(
+        agent=agent,
+        provider=agent_config.provider,
+        success=success,
+        idea_no=idea_no,
+        error=None if success else (error or str(response["result"])),
+        usage=response.get("usage"),
+    )
+
+
+async def run_generator(prompt: str, config: Config) -> tuple[list[dict], CallRecord]:
+    """Generate ideas and number them from 1, with the call's record.
+
+    Raises GenerationFailed (carrying the call) if nothing comes back.
+    """
+    agent_config = config.agents.generator
+    generator = GeneratorAgent(**agent_kwargs(agent_config))
     response = await generator.generate(prompt=prompt, n_ideas=config.run.n_ideas)
     if not response["success"]:
         log.error("generator_failed", reason=str(response["result"]))
-        raise ValueError(response["result"])
+        call = call_record(AgentName.GENERATOR, agent_config, response)
+        raise GenerationFailed(str(response["result"]), call)
 
     ideas = response["result"]["ideas"]
     if not ideas:
         log.error("generator_failed", reason="no ideas returned")
-        raise ValueError("Generator returned no ideas")
+        error = "Generator returned no ideas"
+        call = call_record(AgentName.GENERATOR, agent_config, response, error=error)
+        raise GenerationFailed(error, call)
+
     log.info("ideas_generated", count=len(ideas))
-    return [{"idea_id": i, **idea} for i, idea in enumerate(ideas, start=1)]
+    numbered = [{"idea_id": i, **idea} for i, idea in enumerate(ideas, start=1)]
+    return numbered, call_record(AgentName.GENERATOR, agent_config, response)
 
 
 async def run_challenger(
     prompt: str, ideas: list[dict], config: Config
-) -> dict[int, list[str] | None]:
-    """Challenge every idea in parallel. A failed idea maps to None."""
-    challenger = ChallengerAgent(**agent_kwargs(config.agents.challenger))
+) -> StageResult[list[str]]:
+    """Challenge every idea in parallel; a failed idea gets an error instead."""
+    agent_config = config.agents.challenger
+    challenger = ChallengerAgent(**agent_kwargs(agent_config))
     responses = await asyncio.gather(
         *(
             challenger.challenge(
@@ -54,45 +107,44 @@ async def run_challenger(
         )
     )
 
-    challenges: dict[int, list[str] | None] = {}
+    stage: StageResult[list[str]] = StageResult()
     for idea, response in zip(ideas, responses, strict=True):
+        idea_id = idea["idea_id"]
+        stage.calls.append(
+            call_record(AgentName.CHALLENGER, agent_config, response, idea_no=idea_id)
+        )
         if response["success"]:
-            challenges[idea["idea_id"]] = response["result"]["challenges"]
+            stage.ok[idea_id] = response["result"]["challenges"]
         else:
-            log.warning(
-                "challenge_failed",
-                idea_id=idea["idea_id"],
-                reason=str(response["result"]),
-            )
-            challenges[idea["idea_id"]] = None
+            reason = str(response["result"])
+            log.warning("challenge_failed", idea_id=idea_id, reason=reason)
+            stage.errors[idea_id] = reason
 
-    ok = sum(c is not None for c in challenges.values())
-    log.info("challenges_done", ok=ok, total=len(ideas))
-    return challenges
+    log.info("challenges_done", ok=len(stage.ok), total=len(ideas))
+    return stage
 
 
 async def run_evaluator(
     prompt: str,
     ideas: list[dict],
-    challenges: dict[int, list[str] | None],
+    challenges: dict[int, list[str]],
     criteria: tuple[Criterion, ...],
     config: Config,
-) -> dict[int, dict | None]:
-    """Score challenged ideas in parallel. Skipped or failed ideas map to None."""
-    evaluator = EvaluatorAgent(
-        **agent_kwargs(config.agents.evaluator), criteria=criteria
-    )
-    evaluations: dict[int, dict | None] = {idea["idea_id"]: None for idea in ideas}
+) -> StageResult[dict]:
+    """Score challenged ideas in parallel; a failed idea gets an error instead.
 
-    # Ideas whose challenges failed are skipped
+    Ideas without challenges (their challenge failed) are skipped: they get
+    neither a result nor an evaluation error.
+    """
+    agent_config = config.agents.evaluator
+    evaluator = EvaluatorAgent(**agent_kwargs(agent_config), criteria=criteria)
+
     to_evaluate = [
-        (idea, idea_challenges)
+        (idea, challenges[idea["idea_id"]])
         for idea in ideas
-        if (idea_challenges := challenges.get(idea["idea_id"])) is not None
+        if idea["idea_id"] in challenges
     ]
-    skipped = [
-        idea["idea_id"] for idea in ideas if challenges.get(idea["idea_id"]) is None
-    ]
+    skipped = [idea["idea_id"] for idea in ideas if idea["idea_id"] not in challenges]
     if skipped:
         log.info("ideas_skipped", idea_ids=skipped, reason="challenge failed")
 
@@ -108,19 +160,21 @@ async def run_evaluator(
         )
     )
 
+    stage: StageResult[dict] = StageResult()
     for (idea, _), response in zip(to_evaluate, responses, strict=True):
+        idea_id = idea["idea_id"]
+        stage.calls.append(
+            call_record(AgentName.EVALUATOR, agent_config, response, idea_no=idea_id)
+        )
         if response["success"]:
-            evaluations[idea["idea_id"]] = response["result"]
+            stage.ok[idea_id] = response["result"]
         else:
-            log.warning(
-                "evaluation_failed",
-                idea_id=idea["idea_id"],
-                reason=str(response["result"]),
-            )
+            reason = str(response["result"])
+            log.warning("evaluation_failed", idea_id=idea_id, reason=reason)
+            stage.errors[idea_id] = reason
 
-    ok = sum(e is not None for e in evaluations.values())
-    log.info("evaluations_done", ok=ok, total=len(to_evaluate))
-    return evaluations
+    log.info("evaluations_done", ok=len(stage.ok), total=len(to_evaluate))
+    return stage
 
 
 async def start_generation(generation_prompt: str, config: Config | None = None):
@@ -138,19 +192,24 @@ async def start_generation(generation_prompt: str, config: Config | None = None)
         output=str(config.run.output),
     )
 
-    ideas = await run_generator(generation_prompt, config)
+    ideas, _generator_call = await run_generator(generation_prompt, config)
     challenges = await run_challenger(generation_prompt, ideas, config)
     evaluations = await run_evaluator(
-        generation_prompt, ideas, challenges, criteria, config
+        generation_prompt, ideas, challenges.ok, criteria, config
     )
 
-    results = build_results(ideas, challenges, evaluations)
+    # build_results expects every idea, with None where a stage failed
+    results = build_results(
+        ideas,
+        {i["idea_id"]: challenges.ok.get(i["idea_id"]) for i in ideas},
+        {i["idea_id"]: evaluations.ok.get(i["idea_id"]) for i in ideas},
+    )
     save_results(results, config.run.output)
 
     log.info(
         "run_finished",
         n_ideas=len(ideas),
-        n_challenged=sum(c is not None for c in challenges.values()),
-        n_evaluated=sum(e is not None for e in evaluations.values()),
+        n_challenged=len(challenges.ok),
+        n_evaluated=len(evaluations.ok),
         duration_s=round(time.perf_counter() - started, 2),
     )
