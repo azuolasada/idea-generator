@@ -1,9 +1,9 @@
 import os
 import tomllib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = PROJECT_ROOT / "config.toml"
@@ -46,12 +46,30 @@ class AgentsConfig(_Strict):
 
 class RunConfig(_Strict):
     prompt: Path
+    # The idea list this run adds to; runs of one project share their ideas
+    project: str = Field(min_length=1, max_length=100)
     n_ideas: int = Field(ge=1)
     n_against: int = Field(ge=1)
     criteria: Path
     output: Path
 
     _resolve_paths = field_validator("prompt", "criteria", "output")(_resolve)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_project(cls, data: Any) -> Any:
+        """Strip `project`; when it's not set, use the prompt file name.
+
+        "prompts/generation/mock.md" -> "mock"
+        """
+        if not isinstance(data, dict):
+            return data
+        project = data.get("project")
+        if project is None and data.get("prompt"):
+            project = Path(data["prompt"]).stem
+        if isinstance(project, str):
+            project = project.strip()
+        return {**data, "project": project}
 
     def read_prompt(self) -> str:
         return self.prompt.read_text(encoding="utf-8")

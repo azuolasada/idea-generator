@@ -90,6 +90,22 @@ def test_database_url_missing_raises(monkeypatch, value):
         database_url()
 
 
+def test_project_defaults_to_prompt_file_name(tmp_path):
+    config = load_config(write_config(tmp_path))  # prompt = "prompts/p.md"
+    assert config.run.project == "p"
+
+
+def test_project_is_stripped(tmp_path):
+    path = write_config(tmp_path, run_extra='project = "  Lithuania ideas  "')
+    assert load_config(path).run.project == "Lithuania ideas"
+
+
+@pytest.mark.parametrize("value", ["", "   ", "x" * 101])
+def test_invalid_project_rejected(tmp_path, value):
+    with pytest.raises(ValidationError):
+        load_config(write_config(tmp_path, run_extra=f'project = "{value}"'))
+
+
 def test_n_ideas_must_be_positive(tmp_path):
     with pytest.raises(ValidationError):
         load_config(write_config(tmp_path, n_ideas=0))
