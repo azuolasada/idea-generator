@@ -122,17 +122,24 @@ class EvaluatorAgent:
             agent="evaluator", idea_id=idea_id
         ):
             try:
-                output = await self.client.complete(
+                result = await self.client.complete(
                     self.system_prompt, prompt, self.schema
                 )
-                evaluation = self.model.model_validate(output)
             except LLMError as e:
-                return {"success": False, "result": str(e)}
+                return {"success": False, "result": str(e), "usage": e.usage}
+            try:
+                evaluation = self.model.model_validate(result.output)
             except ValidationError as e:
+                # The call itself succeeded and cost money, so its usage is kept
                 log.debug("evaluation_invalid", exc_info=True)
-                return {"success": False, "result": f"idea {idea_id}: {e}"}
+                return {
+                    "success": False,
+                    "result": f"idea {idea_id}: {e}",
+                    "usage": result.usage,
+                }
 
         return {
             "success": True,
             "result": {"idea_id": idea_id, **evaluation.model_dump()},
+            "usage": result.usage,
         }

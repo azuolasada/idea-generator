@@ -4,8 +4,8 @@ import pytest
 
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent, load_criteria
 from idea_generator.config import PROJECT_ROOT
-from idea_generator.llm import LLMError
-from tests.conftest import FakeClient
+from idea_generator.llm import LLMError, Usage
+from tests.conftest import FAKE_USAGE, FakeClient
 
 CRITERIA = (Criterion("demand", "m", "lo", "hi"), Criterion("cost", "m", "lo", "hi"))
 
@@ -63,6 +63,7 @@ def test_evaluate_success(idea):
     assert response["result"]["idea_id"] == 1
     assert response["result"]["criteria"]["demand"]["score"] == 7
     assert response["result"]["overall"]["score"] == 6
+    assert response["usage"] == FAKE_USAGE
 
     [call] = client.calls
     assert set(call["schema"]["$defs"]["Criteria"]["required"]) == {"demand", "cost"}
@@ -72,7 +73,9 @@ def test_evaluate_success(idea):
 
 @pytest.mark.parametrize("score", [0, 11])
 def test_evaluate_rejects_out_of_range_score(idea, score):
-    assert not run_evaluate(FakeClient(evaluation(demand=score)), idea)["success"]
+    response = run_evaluate(FakeClient(evaluation(demand=score)), idea)
+    assert not response["success"]
+    assert response["usage"] == FAKE_USAGE  # the call itself succeeded and cost money
 
 
 def test_evaluate_rejects_missing_criterion(idea):
@@ -82,5 +85,6 @@ def test_evaluate_rejects_missing_criterion(idea):
 
 
 def test_evaluate_llm_error(idea):
-    response = run_evaluate(FakeClient(error=LLMError("boom")), idea)
-    assert response == {"success": False, "result": "boom"}
+    usage = Usage(provider="fake", cost_usd=0.02)
+    response = run_evaluate(FakeClient(error=LLMError("boom", usage=usage)), idea)
+    assert response == {"success": False, "result": "boom", "usage": usage}

@@ -27,9 +27,9 @@ class GeneratorAgent:
         final_prompt = prompt + f" Generate {n_ideas}."
         with structlog.contextvars.bound_contextvars(agent="generator"):
             try:
-                output = await self.client.complete(
+                result = await self.client.complete(
                     self.system_prompt, final_prompt, self.schema
                 )
             except LLMError as e:
-                return {"success": False, "result": str(e)}
-        return {"success": True, "result": output}
+                return {"success": False, "result": str(e), "usage": e.usage}
+        return {"success": True, "result": result.output, "usage": result.usage}

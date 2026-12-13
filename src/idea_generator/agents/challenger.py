@@ -55,17 +55,25 @@ class ChallengerAgent:
             agent="challenger", idea_id=idea_id
         ):
             try:
-                output = await self.client.complete(self.system_prompt, prompt, schema)
-                reasons = [
-                    output[f"{REASON_PREFIX}{i}"] for i in range(1, n_against + 1)
-                ]
+                result = await self.client.complete(self.system_prompt, prompt, schema)
             except LLMError as e:
-                return {"success": False, "result": str(e)}
+                return {"success": False, "result": str(e), "usage": e.usage}
+            try:
+                reasons = [
+                    result.output[f"{REASON_PREFIX}{i}"]
+                    for i in range(1, n_against + 1)
+                ]
             except KeyError as e:
+                # The call itself succeeded and cost money, so its usage is kept
                 log.debug("challenges_invalid", exc_info=True)
-                return {"success": False, "result": f"missing field {e}"}
+                return {
+                    "success": False,
+                    "result": f"missing field {e}",
+                    "usage": result.usage,
+                }
 
         return {
             "success": True,
             "result": {"idea_id": idea_id, "challenges": reasons},
+            "usage": result.usage,
         }
