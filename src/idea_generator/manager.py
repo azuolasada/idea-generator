@@ -5,10 +5,11 @@ from dataclasses import dataclass, field
 import structlog
 
 from idea_generator.agents.challenger import ChallengerAgent
-from idea_generator.agents.evaluator import Criterion, EvaluatorAgent, load_criteria
+from idea_generator.agents.evaluator import Criterion, EvaluatorAgent
 from idea_generator.agents.generator import GeneratorAgent
-from idea_generator.config import AgentConfig, Config, load_config
+from idea_generator.config import AgentConfig, Config
 from idea_generator.db.models import AgentName
+from idea_generator.db.recorder import RunRecorder
 from idea_generator.db.repository import CallRecord
 from idea_generator.llm import create_client
 from idea_generator.results import build_results, save_results
@@ -177,11 +178,15 @@ async def run_evaluator(
     return stage
 
 
-async def start_generation(generation_prompt: str, config: Config | None = None):
-    # Load config and criteria first so a broken setup fails before any API calls
-    config = config or load_config()
+async def start_generation(
+    generation_prompt: str,
+    config: Config,
+    criteria: tuple[Criterion, ...],
+    recorder: RunRecorder,
+):
+    """Run generator → challenger → evaluator; `recorder` saves the run's stages."""
     log.debug("config_loaded", config=config.model_dump(mode="json"))
-    criteria = load_criteria(config.run.criteria)
+    _ = recorder  # stages are saved from step 6.5
 
     started = time.perf_counter()
     log.info(
