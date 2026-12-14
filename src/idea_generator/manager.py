@@ -9,7 +9,7 @@ from idea_generator.agents.evaluator import Criterion, EvaluatorAgent
 from idea_generator.agents.generator import GeneratorAgent
 from idea_generator.config import AgentConfig, Config
 from idea_generator.db.models import AgentName
-from idea_generator.db.recorder import RunRecorder
+from idea_generator.db.recorder import StageRecorder
 from idea_generator.db.repository import CallRecord
 from idea_generator.llm import create_client
 from idea_generator.results import build_results, save_results
@@ -182,11 +182,14 @@ async def start_generation(
     generation_prompt: str,
     config: Config,
     criteria: tuple[Criterion, ...],
-    recorder: RunRecorder,
+    recorder: StageRecorder,
 ):
-    """Run generator → challenger → evaluator; `recorder` saves the run's stages."""
+    """Run generator → challenger → evaluator.
+
+    Each stage is saved through `recorder` as soon as it finishes, together
+    with its LLM calls, so a later failure keeps the earlier stages.
+    """
     log.debug("config_loaded", config=config.model_dump(mode="json"))
-    _ = recorder  # stages are saved from step 6.5
 
     started = time.perf_counter()
     log.info(
@@ -197,11 +200,19 @@ async def start_generation(
         output=str(config.run.output),
     )
 
-    ideas, _generator_call = await run_generator(generation_prompt, config)
+    ideas, generator_call = await run_generator(generation_prompt, config)
+    recorder.ideas_done(ideas)
+    recorder.calls_done([generator_call])
+
     challenges = await run_challenger(generation_prompt, ideas, config)
+    recorder.challenges_done(challenges.ok, challenges.errors)
+    recorder.calls_done(challenges.calls)
+
     evaluations = await run_evaluator(
         generation_prompt, ideas, challenges.ok, criteria, config
     )
+    recorder.evaluations_done(evaluations.ok, evaluations.errors)
+    recorder.calls_done(evaluations.calls)
 
     # build_results expects every idea, with None where a stage failed
     results = build_results(

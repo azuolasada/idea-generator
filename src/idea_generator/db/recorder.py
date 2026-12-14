@@ -6,7 +6,7 @@ stages already done stay in the database.
 
 from collections.abc import Generator, Iterable
 from contextlib import contextmanager
-from typing import Any, Self
+from typing import Any, Protocol, Self
 
 import structlog
 from sqlalchemy.orm import Session
@@ -18,6 +18,20 @@ from idea_generator.db.models import Run, RunStatus
 from idea_generator.db.repository import CallRecord
 
 log = structlog.get_logger(__name__)
+
+
+class StageRecorder(Protocol):
+    """What the manager needs to save a run; RunRecorder, or a fake in tests."""
+
+    def ideas_done(self, ideas: list[dict[str, Any]]) -> None: ...
+    def challenges_done(
+        self, challenges: dict[int, list[str]], errors: dict[int, str]
+    ) -> None: ...
+    def evaluations_done(
+        self, evaluations: dict[int, dict[str, Any]], errors: dict[int, str]
+    ) -> None: ...
+    def calls_done(self, calls: Iterable[CallRecord]) -> None: ...
+    def finish(self, status: RunStatus, error: str | None = None) -> None: ...
 
 
 @contextmanager

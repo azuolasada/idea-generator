@@ -127,6 +127,102 @@ def test_run_evaluator_skips_unchallenged_ideas(monkeypatch, config):
     )
 
 
+class FakeRecorder:
+    """A StageRecorder that remembers what it was asked to save, in order."""
+
+    def __init__(self):
+        self.saved: list[tuple] = []
+
+    def ideas_done(self, ideas):
+        self.saved.append(("ideas", [i["idea_id"] for i in ideas]))
+
+    def challenges_done(self, challenges, errors):
+        self.saved.append(("challenges", challenges, errors))
+
+    def evaluations_done(self, evaluations, errors):
+        self.saved.append(("evaluations", sorted(evaluations), errors))
+
+    def calls_done(self, calls):
+        self.saved.append(("calls", [(c.agent, c.idea_no) for c in calls]))
+
+    def finish(self, status, error=None):
+        self.saved.append(("finish", status, error))
+
+
+EVALUATION = {
+    "idea_id": 1,
+    "criteria": {"demand": {"reason": "r", "score": 8}},
+    "overall": {"reason": "r", "score": 7},
+    "summary": "s",
+}
+
+
+def test_start_generation_saves_each_stage_with_its_calls(
+    monkeypatch, config, tmp_path
+):
+    ideas = [{"title": "A", "description": "a"}, {"title": "B", "description": "b"}]
+
+    def challenge(idea_id, **_):
+        if idea_id == 2:
+            return {"success": False, "result": "boom", "usage": FAKE_USAGE}
+        return {
+            "success": True,
+            "result": {"idea_id": idea_id, "challenges": ["x"]},
+            "usage": FAKE_USAGE,
+        }
+
+    for name, method, respond in [
+        (
+            "GeneratorAgent",
+            "generate",
+            lambda **_: {
+                "success": True,
+                "result": {"ideas": ideas},
+                "usage": FAKE_USAGE,
+            },
+        ),
+        ("ChallengerAgent", "challenge", challenge),
+        (
+            "EvaluatorAgent",
+            "evaluate",
+            lambda **_: {"success": True, "result": EVALUATION, "usage": FAKE_USAGE},
+        ),
+    ]:
+        monkeypatch.setattr(manager, name, fake_agent(method, respond))
+
+    output = tmp_path / "out.csv"
+    config = config.model_copy(
+        update={"run": config.run.model_copy(update={"output": output})}
+    )
+    recorder = FakeRecorder()
+
+    asyncio.run(manager.start_generation("p", config, (), recorder))
+
+    assert recorder.saved == [
+        ("ideas", [1, 2]),
+        ("calls", [(AgentName.GENERATOR, None)]),
+        ("challenges", {1: ["x"]}, {2: "boom"}),
+        ("calls", [(AgentName.CHALLENGER, 1), (AgentName.CHALLENGER, 2)]),
+        ("evaluations", [1], {}),
+        ("calls", [(AgentName.EVALUATOR, 1)]),
+    ]
+    assert output.exists()  # the CSV is still written
+
+
+def test_start_generation_saves_nothing_when_generation_fails(monkeypatch, config):
+    response = {"success": False, "result": "boom", "usage": None}
+    monkeypatch.setattr(
+        manager, "GeneratorAgent", fake_agent("generate", lambda **_: response)
+    )
+    recorder = FakeRecorder()
+
+    with pytest.raises(manager.GenerationFailed):
+        asyncio.run(manager.start_generation("p", config, (), recorder))
+
+    # Its call is saved by the caller, together with the failed status (6.6)
+    assert recorder.saved == []
+
+
 def test_run_evaluator_keeps_errors(monkeypatch, config):
     def respond(idea_id, **_):
         return {"success": False, "result": "invalid score", "usage": FAKE_USAGE}
