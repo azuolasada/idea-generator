@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup lint fmt test ci run logs db db-stop start
+.PHONY: help setup lint fmt test test-unit test-integration ci run logs db db-stop start
 
 # Load .env (DATABASE_URL, API keys) for local runs when it exists; CI has none
 ENV_FILE := $(if $(wildcard .env),--env-file .env)
 
 help:  ## Show available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 
 lint:  ## Ruff (lint + format check) + pyright
@@ -16,8 +16,14 @@ lint:  ## Ruff (lint + format check) + pyright
 fmt:  ## Auto-fix lint issues and format code
 	uv run ruff check --fix .
 	uv run ruff format .
-test:  ## Run unit tests (DB tests too, when Postgres is up and .env exists)
+test:  ## Run all tests (integration ones are skipped without DATABASE_URL)
 	uv run $(ENV_FILE) pytest
+
+test-unit:  ## Run only unit tests (no Docker needed)
+	uv run pytest -m "not integration"
+
+test-integration: db  ## Start Postgres, then run only the DB integration tests
+	uv run $(ENV_FILE) pytest -m integration
 
 ci: ## Run CI pipeline
 	$(MAKE) lint

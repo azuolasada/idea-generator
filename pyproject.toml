@@ -32,3 +32,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = [
+    "integration: needs the Postgres from docker-compose (DATABASE_URL); deselect with -m 'not integration'",
+]

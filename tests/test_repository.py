@@ -23,6 +23,8 @@ from idea_generator.db.models import (
 from idea_generator.db.repository import CallRecord
 from idea_generator.llm import Usage
 
+pytestmark = pytest.mark.integration
+
 CRITERIA = (Criterion("demand", "m", "lo", "hi"), Criterion("cost", "m", "lo", "hi"))
 IDEAS = [
     {"idea_id": 1, "title": "A", "description": "a"},

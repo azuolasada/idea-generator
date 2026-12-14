@@ -22,6 +22,8 @@ from idea_generator.db.models import (
 )
 from idea_generator.db.session import create_tables
 
+pytestmark = pytest.mark.integration
+
 
 def make_run(session: Session, name: str = "p") -> Run:
     run = Run(
