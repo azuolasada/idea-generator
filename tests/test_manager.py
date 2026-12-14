@@ -183,15 +183,8 @@ def install_pipeline(monkeypatch, evaluate=None):
     )
 
 
-def with_output(config, path):
-    return config.model_copy(
-        update={"run": config.run.model_copy(update={"output": path})}
-    )
-
-
-def test_start_generation_saves_each_stage_and_succeeds(monkeypatch, config, tmp_path):
+def test_start_generation_saves_each_stage_and_succeeds(monkeypatch, config):
     install_pipeline(monkeypatch)
-    config = with_output(config, tmp_path / "out.csv")
     recorder = FakeRecorder()
 
     asyncio.run(manager.start_generation("p", config, (), recorder))
@@ -205,7 +198,6 @@ def test_start_generation_saves_each_stage_and_succeeds(monkeypatch, config, tmp
         ("calls", [(AgentName.EVALUATOR, 1)]),
         ("finish", RunStatus.SUCCEEDED, None),
     ]
-    assert config.run.output.exists()  # the CSV is still written
 
 
 def test_failed_generation_saves_its_call_and_fails_the_run(monkeypatch, config):

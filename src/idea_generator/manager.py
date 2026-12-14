@@ -12,7 +12,6 @@ from idea_generator.db.models import AgentName, RunStatus
 from idea_generator.db.recorder import StageRecorder
 from idea_generator.db.repository import CallRecord
 from idea_generator.llm import create_client
-from idea_generator.results import build_results, save_results
 
 log = structlog.get_logger(__name__)
 
@@ -226,7 +225,6 @@ async def _run_stages(
         n_ideas=config.run.n_ideas,
         n_against=config.run.n_against,
         criteria=str(config.run.criteria),
-        output=str(config.run.output),
     )
 
     ideas, generator_call = await run_generator(generation_prompt, config)
@@ -242,14 +240,6 @@ async def _run_stages(
     )
     recorder.evaluations_done(evaluations.ok, evaluations.errors)
     recorder.calls_done(evaluations.calls)
-
-    # build_results expects every idea, with None where a stage failed
-    results = build_results(
-        ideas,
-        {i["idea_id"]: challenges.ok.get(i["idea_id"]) for i in ideas},
-        {i["idea_id"]: evaluations.ok.get(i["idea_id"]) for i in ideas},
-    )
-    save_results(results, config.run.output)
 
     log.info(
         "run_finished",

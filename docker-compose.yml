@@ -17,7 +17,6 @@ services:
       - path: .env
         required: false
     volumes:
-      - ./ideas:/app/ideas                           # results persist on the host
       - ./config.toml:/app/config.toml:ro            # edit settings without rebuilding
       - ./prompts:/app/prompts:ro                    # incl. personal generation prompts
 

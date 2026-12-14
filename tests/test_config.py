@@ -25,7 +25,6 @@ prompt = "prompts/p.md"
 n_ideas = {n_ideas}
 n_against = 2
 criteria = "/abs/criteria.toml"
-output = "ideas/out.csv"
 {run_extra}
 
 [agents.generator]

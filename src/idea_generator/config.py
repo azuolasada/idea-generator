@@ -51,9 +51,8 @@ class RunConfig(_Strict):
     n_ideas: int = Field(ge=1)
     n_against: int = Field(ge=1)
     criteria: Path
-    output: Path
 
-    _resolve_paths = field_validator("prompt", "criteria", "output")(_resolve)
+    _resolve_paths = field_validator("prompt", "criteria")(_resolve)
 
     @model_validator(mode="before")
     @classmethod
