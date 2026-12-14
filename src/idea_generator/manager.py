@@ -8,7 +8,7 @@ from idea_generator.agents.challenger import ChallengerAgent
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent
 from idea_generator.agents.generator import GeneratorAgent
 from idea_generator.config import AgentConfig, Config
-from idea_generator.db.models import AgentName
+from idea_generator.db.models import AgentName, RunStatus
 from idea_generator.db.recorder import StageRecorder
 from idea_generator.db.repository import CallRecord
 from idea_generator.llm import create_client
@@ -178,17 +178,46 @@ async def run_evaluator(
     return stage
 
 
+def _record_failure(recorder: StageRecorder, error: BaseException) -> None:
+    """Mark the run failed, saving a failed generator call first.
+
+    A failure here (e.g. the DB is gone) is only logged, so the caller still
+    sees the original error.
+    """
+    try:
+        if isinstance(error, GenerationFailed):
+            recorder.calls_done([error.call])
+        recorder.finish(RunStatus.FAILED, f"{type(error).__name__}: {error}")
+    except Exception:
+        log.exception("run_failure_not_saved")
+
+
 async def start_generation(
     generation_prompt: str,
     config: Config,
     criteria: tuple[Criterion, ...],
     recorder: StageRecorder,
 ):
-    """Run generator → challenger → evaluator.
+    """Run generator → challenger → evaluator and record how the run ended.
 
     Each stage is saved through `recorder` as soon as it finishes, together
-    with its LLM calls, so a later failure keeps the earlier stages.
+    with its LLM calls, so a later failure keeps the earlier stages. The run
+    ends as `succeeded`, or `failed` with the error, which is then re-raised.
     """
+    try:
+        await _run_stages(generation_prompt, config, criteria, recorder)
+    except BaseException as e:  # also Ctrl+C / cancellation: the run didn't finish
+        _record_failure(recorder, e)
+        raise
+    recorder.finish(RunStatus.SUCCEEDED)
+
+
+async def _run_stages(
+    generation_prompt: str,
+    config: Config,
+    criteria: tuple[Criterion, ...],
+    recorder: StageRecorder,
+):
     log.debug("config_loaded", config=config.model_dump(mode="json"))
 
     started = time.perf_counter()

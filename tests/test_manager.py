@@ -6,7 +6,7 @@ import pytest
 
 from idea_generator import manager
 from idea_generator.config import CONFIG_PATH, load_config
-from idea_generator.db.models import AgentName
+from idea_generator.db.models import AgentName, RunStatus
 from idea_generator.db.repository import CallRecord
 from tests.conftest import FAKE_USAGE
 
@@ -157,10 +157,12 @@ EVALUATION = {
 }
 
 
-def test_start_generation_saves_each_stage_with_its_calls(
-    monkeypatch, config, tmp_path
-):
+def install_pipeline(monkeypatch, evaluate=None):
+    """Fake agents: 2 ideas, idea 2's challenge fails, idea 1 is evaluated."""
     ideas = [{"title": "A", "description": "a"}, {"title": "B", "description": "b"}]
+
+    def generate(**_):
+        return {"success": True, "result": {"ideas": ideas}, "usage": FAKE_USAGE}
 
     def challenge(idea_id, **_):
         if idea_id == 2:
@@ -171,29 +173,25 @@ def test_start_generation_saves_each_stage_with_its_calls(
             "usage": FAKE_USAGE,
         }
 
-    for name, method, respond in [
-        (
-            "GeneratorAgent",
-            "generate",
-            lambda **_: {
-                "success": True,
-                "result": {"ideas": ideas},
-                "usage": FAKE_USAGE,
-            },
-        ),
-        ("ChallengerAgent", "challenge", challenge),
-        (
-            "EvaluatorAgent",
-            "evaluate",
-            lambda **_: {"success": True, "result": EVALUATION, "usage": FAKE_USAGE},
-        ),
-    ]:
-        monkeypatch.setattr(manager, name, fake_agent(method, respond))
+    def default_evaluate(**_):
+        return {"success": True, "result": EVALUATION, "usage": FAKE_USAGE}
 
-    output = tmp_path / "out.csv"
-    config = config.model_copy(
-        update={"run": config.run.model_copy(update={"output": output})}
+    monkeypatch.setattr(manager, "GeneratorAgent", fake_agent("generate", generate))
+    monkeypatch.setattr(manager, "ChallengerAgent", fake_agent("challenge", challenge))
+    monkeypatch.setattr(
+        manager, "EvaluatorAgent", fake_agent("evaluate", evaluate or default_evaluate)
     )
+
+
+def with_output(config, path):
+    return config.model_copy(
+        update={"run": config.run.model_copy(update={"output": path})}
+    )
+
+
+def test_start_generation_saves_each_stage_and_succeeds(monkeypatch, config, tmp_path):
+    install_pipeline(monkeypatch)
+    config = with_output(config, tmp_path / "out.csv")
     recorder = FakeRecorder()
 
     asyncio.run(manager.start_generation("p", config, (), recorder))
@@ -205,12 +203,13 @@ def test_start_generation_saves_each_stage_with_its_calls(
         ("calls", [(AgentName.CHALLENGER, 1), (AgentName.CHALLENGER, 2)]),
         ("evaluations", [1], {}),
         ("calls", [(AgentName.EVALUATOR, 1)]),
+        ("finish", RunStatus.SUCCEEDED, None),
     ]
-    assert output.exists()  # the CSV is still written
+    assert config.run.output.exists()  # the CSV is still written
 
 
-def test_start_generation_saves_nothing_when_generation_fails(monkeypatch, config):
-    response = {"success": False, "result": "boom", "usage": None}
+def test_failed_generation_saves_its_call_and_fails_the_run(monkeypatch, config):
+    response = {"success": False, "result": "boom", "usage": FAKE_USAGE}
     monkeypatch.setattr(
         manager, "GeneratorAgent", fake_agent("generate", lambda **_: response)
     )
@@ -219,8 +218,49 @@ def test_start_generation_saves_nothing_when_generation_fails(monkeypatch, confi
     with pytest.raises(manager.GenerationFailed):
         asyncio.run(manager.start_generation("p", config, (), recorder))
 
-    # Its call is saved by the caller, together with the failed status (6.6)
-    assert recorder.saved == []
+    assert recorder.saved == [
+        ("calls", [(AgentName.GENERATOR, None)]),
+        ("finish", RunStatus.FAILED, "GenerationFailed: boom"),
+    ]
+
+
+def test_crash_mid_run_keeps_earlier_stages_and_fails_the_run(monkeypatch, config):
+    def evaluate(**_):
+        raise RuntimeError("evaluator crashed")
+
+    install_pipeline(monkeypatch, evaluate=evaluate)
+    recorder = FakeRecorder()
+
+    with pytest.raises(RuntimeError, match="evaluator crashed"):
+        asyncio.run(manager.start_generation("p", config, (), recorder))
+
+    assert [s[0] for s in recorder.saved] == [
+        "ideas",
+        "calls",
+        "challenges",
+        "calls",
+        "finish",
+    ]
+    assert recorder.saved[-1] == (
+        "finish",
+        RunStatus.FAILED,
+        "RuntimeError: evaluator crashed",
+    )
+
+
+def test_failure_to_record_failure_keeps_original_error(monkeypatch, config):
+    """If the DB is gone too, the caller still sees why the run failed."""
+    response = {"success": False, "result": "boom", "usage": None}
+    monkeypatch.setattr(
+        manager, "GeneratorAgent", fake_agent("generate", lambda **_: response)
+    )
+
+    class BrokenRecorder(FakeRecorder):
+        def finish(self, status, error=None):
+            raise ConnectionError("db gone")
+
+    with pytest.raises(manager.GenerationFailed, match="boom"):
+        asyncio.run(manager.start_generation("p", config, (), BrokenRecorder()))
 
 
 def test_run_evaluator_keeps_errors(monkeypatch, config):
