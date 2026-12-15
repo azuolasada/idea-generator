@@ -1,7 +1,7 @@
-"""Writes a pipeline run to the database.
+"""Writes pipeline runs to the database and reads a project's earlier ideas.
 
-The manager calls these instead of using SQLAlchemy directly. Every function
-only adds and flushes: the caller commits, so it can commit after each stage
+The app calls these instead of using SQLAlchemy directly. The write functions
+only add and flush: the caller commits, so it can commit after each stage
 and keep the finished stages if a later one fails.
 """
 
@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from idea_generator.agents.evaluator import Criterion
+from idea_generator.agents.generator import PreviousIdea
 from idea_generator.config import Config
 from idea_generator.db.models import (
     AgentName,
@@ -52,6 +53,26 @@ def get_or_create_project(session: Session, name: str) -> Project:
         session.add(project)
         session.flush()
     return project
+
+
+def load_history(session: Session, project_name: str) -> list[PreviousIdea]:
+    """Every idea generated in the project so far, oldest first.
+
+    Includes ideas of failed runs and ideas without an evaluation: they were
+    still generated, so they shouldn't come up again. Empty for a new project.
+    """
+    rows = session.execute(
+        select(Idea.title, Evaluation.overall_score, Evaluation.overall_reason)
+        .join(Idea.run)
+        .join(Run.project)
+        .outerjoin(Idea.evaluation)
+        .where(Project.name == project_name)
+        .order_by(Idea.id)
+    )
+    return [
+        PreviousIdea(title=title, score=score, reason=reason)
+        for title, score, reason in rows
+    ]
 
 
 def create_run(

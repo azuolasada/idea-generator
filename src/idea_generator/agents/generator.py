@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
@@ -15,6 +16,18 @@ class Idea(BaseModel):
 
 class Ideas(BaseModel):
     ideas: list[Idea]
+
+
+@dataclass(frozen=True)
+class PreviousIdea:
+    """An idea from an earlier run of the project, with how it was scored.
+
+    `score` and `reason` are the overall ones; None if it was never evaluated.
+    """
+
+    title: str
+    score: int | None = None
+    reason: str | None = None
 
 
 class GeneratorAgent:

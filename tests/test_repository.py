@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from idea_generator.agents.evaluator import Criterion
+from idea_generator.agents.generator import PreviousIdea
 from idea_generator.config import CONFIG_PATH, load_config
 from idea_generator.db import repository as repo
 from idea_generator.db.models import (
@@ -70,6 +71,34 @@ def test_get_or_create_project_reuses_existing(session):
     assert first.id == second.id
     assert other.id != first.id
     assert count(session, Project) == 2
+
+
+def test_load_history_returns_all_runs_oldest_first(session):
+    first = run_with_ideas(session)
+    repo.save_evaluations(session, first, {1: evaluation(overall=7)}, {2: "boom"})
+    # A failed run's ideas count too: they were generated
+    repo.finish_run(session, first, RunStatus.FAILED, "boom")
+    second = new_run(session)
+    repo.save_ideas(session, second, [{"idea_id": 1, "title": "C", "description": "c"}])
+    repo.save_evaluations(session, second, {1: evaluation(overall=3)}, {})
+
+    assert repo.load_history(session, "p") == [
+        PreviousIdea("A", score=7, reason="solid"),
+        PreviousIdea("B"),  # never evaluated
+        PreviousIdea("C", score=3, reason="solid"),
+    ]
+
+
+def test_load_history_ignores_other_projects(session):
+    run_with_ideas(session)
+    new_run(session, name="other")  # a run without ideas
+
+    assert repo.load_history(session, "other") == []
+
+
+def test_load_history_of_unknown_project_is_empty(session):
+    assert repo.load_history(session, "nope") == []
+    assert count(session, Project) == 0  # reading doesn't create the project
 
 
 def test_create_run_stores_copies(session):
