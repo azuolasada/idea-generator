@@ -78,6 +78,14 @@ model = "claude-haiku-5-5"               # "" for the default model
 effort = "low"                           # low | medium | high | xhigh | max, or ""
 ```
 
+### Iterations
+
+`n_iterations` runs the pipeline several times in a row on the same project. Before each run, the generator is given every idea the project already has, with its overall score and the reason for it, so it can avoid repeats and learn what scores well. This also applies to ideas from earlier launches: to start from an empty list, use a new `project` name.
+
+A failed run is skipped, and two failures in a row stop the loop. The app exits with code 1 if the loop stopped early or no run succeeded.
+
+Repeats are only discouraged by the prompt, not checked afterwards, so a similar idea can still get through. The generator prompt also grows with every idea in the project.
+
 ### Prompts
 
 ```
@@ -135,6 +143,7 @@ src/
 ├── main.py                    # entry point
 └── idea_generator/
     ├── config.py              # config.toml loading and validation
+    ├── loop.py                # runs the pipeline n_iterations times on one project
     ├── manager.py             # runs the generator → challenger → evaluator pipeline
     ├── logging_setup.py       # structlog setup (prod / debug)
     ├── agents/                # generator, challenger, evaluator

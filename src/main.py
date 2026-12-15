@@ -6,10 +6,9 @@ from sqlalchemy.orm import Session
 
 from idea_generator.agents.evaluator import load_criteria
 from idea_generator.config import load_config
-from idea_generator.db.recorder import RunRecorder
 from idea_generator.db.session import create_tables, make_engine
 from idea_generator.logging_setup import resolve_mode, setup_logging
-from idea_generator.manager import start_generation
+from idea_generator.loop import run_iterations
 
 log = structlog.get_logger("idea_generator.main")
 
@@ -28,13 +27,13 @@ async def main():
         # First run creates the tables; later runs find them and change nothing
         create_tables(engine)
         with Session(engine) as session:
-            recorder = RunRecorder.start(session, prompt, config, criteria)
-            # Every log line of this run carries the run's id, as stored in the DB
-            structlog.contextvars.bind_contextvars(run_id=recorder.run.id.hex[:8])
-            log.info("run_created", project=config.run.project)
-            await start_generation(prompt, config, criteria, recorder)
+            summary = await run_iterations(session, prompt, config, criteria)
     except Exception:
         log.exception("run_failed")
+        sys.exit(1)
+
+    # A skipped failure is fine as long as the loop went on and something succeeded
+    if summary.stopped_early or summary.succeeded == 0:
         sys.exit(1)
 
 
