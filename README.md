@@ -65,6 +65,7 @@ prompt = "prompts/generation/mock.md"    # generation prompt
 project = "my-ideas"                     # idea list this run adds to (default: prompt file name)
 n_ideas = 1                              # ideas the generator creates
 n_against = 1                            # challenges per idea
+n_iterations = 1                         # runs in a row; each one sees all earlier ideas of the project
 criteria = "prompts/eval_business.toml"  # evaluation criteria
 
 [logging]

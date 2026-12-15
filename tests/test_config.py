@@ -108,3 +108,17 @@ def test_invalid_project_rejected(tmp_path, value):
 def test_n_ideas_must_be_positive(tmp_path):
     with pytest.raises(ValidationError):
         load_config(write_config(tmp_path, n_ideas=0))
+
+
+def test_n_iterations_defaults_to_one(tmp_path):
+    assert load_config(write_config(tmp_path)).run.n_iterations == 1
+
+
+def test_n_iterations_is_read(tmp_path):
+    path = write_config(tmp_path, run_extra="n_iterations = 5")
+    assert load_config(path).run.n_iterations == 5
+
+
+def test_n_iterations_must_be_positive(tmp_path):
+    with pytest.raises(ValidationError):
+        load_config(write_config(tmp_path, run_extra="n_iterations = 0"))

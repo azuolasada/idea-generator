@@ -50,6 +50,7 @@ class RunConfig(_Strict):
     project: str = Field(min_length=1, max_length=100)
     n_ideas: int = Field(ge=1)
     n_against: int = Field(ge=1)
+    n_iterations: int = Field(default=1, ge=1)
     criteria: Path
 
     _resolve_paths = field_validator("prompt", "criteria")(_resolve)
