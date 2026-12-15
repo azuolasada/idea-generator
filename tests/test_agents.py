@@ -3,7 +3,13 @@
 import asyncio
 
 from idea_generator.agents.challenger import ChallengerAgent, make_challenges_model
-from idea_generator.agents.generator import GeneratorAgent, Ideas
+from idea_generator.agents.generator import (
+    GeneratorAgent,
+    Ideas,
+    PreviousIdea,
+    build_prompt,
+    format_history,
+)
 from idea_generator.llm import LLMError, Usage
 from tests.conftest import FAKE_USAGE, FakeClient
 
@@ -21,6 +27,37 @@ def test_generator_returns_ideas():
     assert call["system_prompt"] == "sys"
     assert call["prompt"] == "Ideas please. Generate 3."
     assert call["schema"] == Ideas.model_json_schema()
+
+
+HISTORY = [PreviousIdea("Dog walking", score=7, reason="solid"), PreviousIdea("Soap")]
+
+
+def test_format_history_shows_scores_when_evaluated():
+    assert format_history(HISTORY) == (
+        '<previous_ideas count="2">\n'
+        '<idea score="7"><title>Dog walking</title><reason>solid</reason></idea>\n'
+        "<idea><title>Soap</title></idea>\n"
+        "</previous_ideas>"
+    )
+
+
+def test_empty_history_leaves_prompt_unchanged():
+    assert build_prompt("Ideas please.", 3, []) == "Ideas please. Generate 3."
+
+
+def test_generator_sends_history():
+    client = FakeClient({"ideas": []})
+
+    asyncio.run(
+        GeneratorAgent(client, "sys").generate(
+            "Ideas please.", n_ideas=3, history=HISTORY
+        )
+    )
+
+    [call] = client.calls
+    assert "<request>\nIdeas please.\n</request>" in call["prompt"]
+    assert format_history(HISTORY) in call["prompt"]
+    assert "Generate 3 new ideas" in call["prompt"]
 
 
 def test_generator_fails_on_llm_error():

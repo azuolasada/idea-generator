@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from idea_generator import manager
+from idea_generator.agents.generator import PreviousIdea
 from idea_generator.config import CONFIG_PATH, load_config
 from idea_generator.db.models import AgentName, RunStatus
 from idea_generator.db.repository import CallRecord
@@ -198,6 +199,23 @@ def test_start_generation_saves_each_stage_and_succeeds(monkeypatch, config):
         ("calls", [(AgentName.EVALUATOR, 1)]),
         ("finish", RunStatus.SUCCEEDED, None),
     ]
+
+
+def test_start_generation_passes_history_to_generator(monkeypatch, config):
+    install_pipeline(monkeypatch)
+    seen = []
+
+    def generate(history, **_):
+        seen.append(history)
+        ideas = [{"title": "A", "description": "a"}]
+        return {"success": True, "result": {"ideas": ideas}, "usage": FAKE_USAGE}
+
+    monkeypatch.setattr(manager, "GeneratorAgent", fake_agent("generate", generate))
+    history = [PreviousIdea("Old", score=7, reason="solid")]
+
+    asyncio.run(manager.start_generation("p", config, (), FakeRecorder(), history))
+
+    assert seen == [history]
 
 
 def test_failed_generation_saves_its_call_and_fails_the_run(monkeypatch, config):

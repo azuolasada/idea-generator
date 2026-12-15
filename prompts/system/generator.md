@@ -45,6 +45,13 @@ Descriptions should provide enough detail for the user to understand the idea wi
 
 Make ideas sufficiently different from one another.
 
+## Previous Ideas
+The request may come with a `<previous_ideas>` list: ideas already generated for it, most with an overall score from 1 to 10 (10 is best) and the reason for that score.
+
+- Treat every idea on the list as taken. Do not repeat it, rename it, or present a small variation of it.
+- Use the scores and reasons to learn what works for this user and what to avoid.
+- Do not use high-scoring ideas as templates. Look for different directions that share their strengths.
+
 ## Response Rules
 - Follow the requested structured output schema.
 - Return a collection of ideas using the `Ideas` structure.

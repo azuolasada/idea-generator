@@ -6,7 +6,7 @@ import structlog
 
 from idea_generator.agents.challenger import ChallengerAgent
 from idea_generator.agents.evaluator import Criterion, EvaluatorAgent
-from idea_generator.agents.generator import GeneratorAgent
+from idea_generator.agents.generator import GeneratorAgent, PreviousIdea
 from idea_generator.config import AgentConfig, Config
 from idea_generator.db.models import AgentName, RunStatus
 from idea_generator.db.recorder import StageRecorder
@@ -64,14 +64,19 @@ def call_record(
     )
 
 
-async def run_generator(prompt: str, config: Config) -> tuple[list[dict], CallRecord]:
+async def run_generator(
+    prompt: str, config: Config, history: list[PreviousIdea] | None = None
+) -> tuple[list[dict], CallRecord]:
     """Generate ideas and number them from 1, with the call's record.
 
+    `history` is the project's earlier ideas, which the generator should avoid.
     Raises GenerationFailed (carrying the call) if nothing comes back.
     """
     agent_config = config.agents.generator
     generator = GeneratorAgent(**agent_kwargs(agent_config))
-    response = await generator.generate(prompt=prompt, n_ideas=config.run.n_ideas)
+    response = await generator.generate(
+        prompt=prompt, n_ideas=config.run.n_ideas, history=history
+    )
     if not response["success"]:
         log.error("generator_failed", reason=str(response["result"]))
         call = call_record(AgentName.GENERATOR, agent_config, response)
@@ -196,6 +201,7 @@ async def start_generation(
     config: Config,
     criteria: tuple[Criterion, ...],
     recorder: StageRecorder,
+    history: list[PreviousIdea] | None = None,
 ):
     """Run generator → challenger → evaluator and record how the run ended.
 
@@ -204,7 +210,7 @@ async def start_generation(
     ends as `succeeded`, or `failed` with the error, which is then re-raised.
     """
     try:
-        await _run_stages(generation_prompt, config, criteria, recorder)
+        await _run_stages(generation_prompt, config, criteria, recorder, history)
     except BaseException as e:  # also Ctrl+C / cancellation: the run didn't finish
         _record_failure(recorder, e)
         raise
@@ -216,6 +222,7 @@ async def _run_stages(
     config: Config,
     criteria: tuple[Criterion, ...],
     recorder: StageRecorder,
+    history: list[PreviousIdea] | None,
 ):
     log.debug("config_loaded", config=config.model_dump(mode="json"))
 
@@ -225,9 +232,10 @@ async def _run_stages(
         n_ideas=config.run.n_ideas,
         n_against=config.run.n_against,
         criteria=str(config.run.criteria),
+        n_previous_ideas=len(history or []),
     )
 
-    ideas, generator_call = await run_generator(generation_prompt, config)
+    ideas, generator_call = await run_generator(generation_prompt, config, history)
     recorder.ideas_done(ideas)
     recorder.calls_done([generator_call])
 
